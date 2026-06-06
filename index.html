@@ -1,0 +1,839 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>KSMS 악어 룰렛 게임</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #030B1E;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            touch-action: none; /* Prevent scroll on mobile */
+            transition: background-color 0.2s;
+        }
+        #ui-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none; /* Let clicks pass through to canvas */
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 20px;
+            box-sizing: border-box;
+            z-index: 10;
+        }
+        #top-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            width: 100%;
+            pointer-events: auto;
+        }
+        #title {
+            color: #ffffff;
+            font-size: 22px;
+            font-weight: 800;
+            text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
+            letter-spacing: 0.5px;
+        }
+        #fullscreen-btn {
+            background-color: rgba(255, 255, 255, 0.15);
+            backdrop-filter: blur(5px);
+            -webkit-backdrop-filter: blur(5px);
+            color: white;
+            border: none;
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            cursor: pointer;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: transform 0.1s, background-color 0.2s;
+            padding: 0;
+        }
+        #fullscreen-btn:hover {
+            background-color: rgba(255, 255, 255, 0.3);
+            transform: scale(1.05);
+        }
+        #fullscreen-btn:active {
+            transform: scale(0.95);
+        }
+        .icon-fs {
+            width: 22px;
+            height: 22px;
+        }
+        
+        #game-over-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(200, 0, 0, 0.4);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s;
+            z-index: 20;
+        }
+        #game-over-screen.active {
+            opacity: 1;
+            pointer-events: none; /* 뒤쪽의 3D 캔버스 조작 및 우측 상단 UI 클릭이 통과되도록 변경 */
+        }
+        #game-over-text {
+            color: white;
+            font-size: 48px;
+            font-weight: 900;
+            text-shadow: 2px 4px 8px rgba(0,0,0,0.8);
+            margin-bottom: 25px;
+            transform: scale(0.5);
+            transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        #game-over-screen.active #game-over-text {
+            transform: scale(1);
+        }
+        
+        /* 다시하기 노란색 버튼 최적화 스타일 */
+        button#restart-btn-overlay {
+            background-color: #FFEB3B; /* 시인성이 극대화된 노란색 */
+            color: #111111; /* 고대비 차콜 컬러 텍스트 */
+            border: none;
+            padding: 15px 35px;
+            font-size: 18px;
+            font-weight: 900;
+            border-radius: 35px;
+            cursor: pointer;
+            box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
+            transition: transform 0.1s, background-color 0.2s;
+            pointer-events: auto; /* 상위 오버레이가 이벤트를 통과시키더라도 다시하기 버튼 자체는 정상 클릭되도록 보장 */
+        }
+        button#restart-btn-overlay:hover {
+            background-color: #FDD835;
+            transform: scale(1.06);
+        }
+        button#restart-btn-overlay:active {
+            transform: scale(0.94);
+        }
+
+        /* 2D 전체 화면 하드 쉐이크 키프레임 애니메이션 정의 */
+        @keyframes full-screen-shake {
+            0% { transform: translate(1px, 1px) rotate(0deg); }
+            10% { transform: translate(-2px, -3px) rotate(-1deg); }
+            20% { transform: translate(-4px, 0px) rotate(1deg); }
+            30% { transform: translate(0px, 3px) rotate(0deg); }
+            40% { transform: translate(2px, -1px) rotate(1deg); }
+            50% { transform: translate(-2px, 3px) rotate(-1deg); }
+            60% { transform: translate(-4px, 1px) rotate(0deg); }
+            70% { transform: translate(3px, 2px) rotate(-1deg); }
+            80% { transform: translate(-2px, -2px) rotate(1deg); }
+            90% { transform: translate(3px, 3px) rotate(0deg); }
+            100% { transform: translate(1px, -3px) rotate(-1deg); }
+        }
+        .shake-active {
+            animation: full-screen-shake 0.3s cubic-bezier(.36,.07,.19,.97) both;
+            animation-iteration-count: 1;
+        }
+    </style>
+    <!-- Three.js Library -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- OrbitControls -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+    <div id="ui-container">
+        <div id="top-bar">
+            <div id="title">KSMS 악어 룰렛 게임</div>
+            <button id="fullscreen-btn" aria-label="전체화면">
+                <!-- 전체화면 진입 아이콘 -->
+                <svg id="fs-icon-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="icon-fs">
+                    <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
+                </svg>
+                <!-- 전체화면 탈출 아이콘 -->
+                <svg id="fs-icon-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="icon-fs" style="display:none;">
+                    <path d="M4 14h6v6m10-6h-6v6M4 10h6V4m10 6h-6V4"/>
+                </svg>
+            </button>
+        </div>
+    </div>
+
+    <!-- 게임오버 중앙 노란색 다시하기 화면 구조 -->
+    <div id="game-over-screen">
+        <div id="game-over-text">꽝! 물렸습니다!</div>
+        <button id="restart-btn-overlay">다시 하기</button>
+    </div>
+
+    <script>
+        const NUM_TEETH = 12; // 아래턱 이빨 개수
+        let gameOver = false;
+        let interactiveTeeth = []; // 3마리의 이빨을 한데 모으는 통합 레이캐스터용 전역 어레이
+        
+        // Jaw Animation 기준 각도
+        const JAW_OPEN_ANGLE = -0.637; // 입을 크게 벌림
+        const JAW_CLOSED_ANGLE = 0.1; // 자연스럽게 맞물리는 각도
+
+        // Interaction
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+        let pointerDownPos = { x: 0, y: 0 };
+        let isDragging = false;
+
+        // Three.js Core
+        let scene, camera, renderer, controls;
+        let crocodiles = []; // 3마리 악어의 상태 데이터를 저장할 어레이
+
+        // Audio Context (Synthesized sounds)
+        let audioCtx;
+
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+        }
+
+        function playSound(type) {
+            if (!audioCtx) return;
+            
+            // Web Audio 가동 보장
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+
+            if (type === 'click') {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(800, audioCtx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(1200, audioCtx.currentTime + 0.05);
+                gain.gain.setValueAtTime(0.5, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.1);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.1);
+            } else if (type === 'snap') {
+                // [고출력 레이어 1] 묵직한 하중 저음 타격 (Low Thud)
+                const oscThud = audioCtx.createOscillator();
+                const gainThud = audioCtx.createGain();
+                oscThud.type = 'triangle';
+                oscThud.frequency.setValueAtTime(160, audioCtx.currentTime);
+                oscThud.frequency.exponentialRampToValueAtTime(30, audioCtx.currentTime + 0.3);
+                gainThud.gain.setValueAtTime(1.8, audioCtx.currentTime); // 고볼륨 출력
+                gainThud.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
+                oscThud.connect(gainThud);
+                gainThud.connect(audioCtx.destination);
+                oscThud.start();
+                oscThud.stop(audioCtx.currentTime + 0.3);
+
+                // [고출력 레이어 2] 날카롭고 딱딱한 마찰 타격 (Clack Saw)
+                const oscClack = audioCtx.createOscillator();
+                const gainClack = audioCtx.createGain();
+                oscClack.type = 'sawtooth';
+                oscClack.frequency.setValueAtTime(550, audioCtx.currentTime);
+                oscClack.frequency.exponentialRampToValueAtTime(80, audioCtx.currentTime + 0.18);
+                gainClack.gain.setValueAtTime(1.5, audioCtx.currentTime); // 고볼륨 출력
+                gainClack.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.18);
+                oscClack.connect(gainClack);
+                gainClack.connect(audioCtx.destination);
+                oscClack.start();
+                oscClack.stop(audioCtx.currentTime + 0.18);
+
+                // [고출력 레이어 3] 무쇠 턱이 마찰되는 화이트 크런치 노이즈 (Noise Crack)
+                try {
+                    const sampleRate = audioCtx.sampleRate;
+                    const bufferSize = sampleRate * 0.1; // 100ms of noise burst
+                    const buffer = audioCtx.createBuffer(1, bufferSize, sampleRate);
+                    const data = buffer.getChannelData(0);
+                    for (let i = 0; i < bufferSize; i++) {
+                        data[i] = Math.random() * 2 - 1;
+                    }
+                    const noise = audioCtx.createBufferSource();
+                    noise.buffer = buffer;
+
+                    const noiseFilter = audioCtx.createBiquadFilter();
+                    noiseFilter.type = 'bandpass';
+                    noiseFilter.frequency.value = 1100;
+                    noiseFilter.Q.value = 3.0;
+
+                    const noiseGain = audioCtx.createGain();
+                    noiseGain.gain.setValueAtTime(1.6, audioCtx.currentTime);
+                    noiseGain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.1);
+
+                    noise.connect(noiseFilter);
+                    noiseFilter.connect(noiseGain);
+                    noiseGain.connect(audioCtx.destination);
+                    
+                    noise.start();
+                    noise.stop(audioCtx.currentTime + 0.1);
+                } catch (e) {
+                    console.warn("Advanced noise synthesizer omitted due to browser limitations: ", e);
+                }
+            }
+        }
+
+        function init3D() {
+            // 1. Scene Setup - 푸른 물속 분위기를 내기 위해 딥블루 안개 및 배경 지정
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x030B1E);
+            scene.fog = new THREE.Fog(0x030B1E, 10, 30);
+
+            // 2. Camera Setup (3마리를 시원하게 프레임에 담도록 범위 최적화)
+            camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.set(0, 10, 14); // 세 마리 전체가 넓어진 구조에 맞춰 적절하게 잡히는 시야각
+
+            // 3. Renderer Setup
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            document.body.appendChild(renderer.domElement);
+
+            // 4. Lighting Setup (PBR 재질을 돋보이게 하는 조명)
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+            scene.add(ambientLight);
+
+            const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
+            dirLight.position.set(5, 10, 5);
+            dirLight.castShadow = true;
+            dirLight.shadow.mapSize.width = 1024;
+            dirLight.shadow.mapSize.height = 1024;
+            dirLight.shadow.camera.near = 0.5;
+            dirLight.shadow.camera.far = 25;
+            dirLight.shadow.camera.left = -5;
+            dirLight.shadow.camera.right = 5;
+            dirLight.shadow.camera.top = 5;
+            dirLight.shadow.camera.bottom = -5;
+            scene.add(dirLight);
+
+            const rimLight = new THREE.PointLight(0xaaffff, 0.6, 20);
+            rimLight.position.set(-5, 3, -5);
+            scene.add(rimLight);
+
+            // 5. Controls (바닥 아래 조작 차단)
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.maxPolarAngle = Math.PI / 2 - 0.02; // 바닥 밑 차단
+            controls.minDistance = 5;
+            controls.maxDistance = 22;
+            controls.target.set(0, 1.2, -0.3); // 양쪽 악어가 20% 더 앞으로 전진한 비율에 최적화하여 궤도 타겟 조정
+
+            // 조명 하이라이트가 비치지 않는 매트하고 청량한 푸른빛 물 바닥 설정
+            const planeGeo = new THREE.PlaneGeometry(50, 50);
+            const planeMat = new THREE.MeshStandardMaterial({ 
+                color: 0x0077BE, 
+                roughness: 1.0,  
+                metalness: 0.0   
+            });
+            const plane = new THREE.Mesh(planeGeo, planeMat);
+            plane.rotation.x = -Math.PI / 2;
+            plane.receiveShadow = true;
+            scene.add(plane);
+
+            // 그리드 컬러 매칭
+            const grid = new THREE.GridHelper(50, 50, 0x0A5C9E, 0x005590);
+            grid.position.y = 0.01;
+            scene.add(grid);
+
+            // 6. Build 3 Crocodiles (세 마리 악어 빌드 착수)
+            buildCrocodiles();
+
+            // 7. Event Listeners
+            window.addEventListener('resize', onWindowResize);
+            renderer.domElement.addEventListener('pointerdown', onPointerDown);
+            renderer.domElement.addEventListener('pointerup', onPointerUp);
+
+            // 다시하기 이벤트 바인딩
+            document.getElementById('restart-btn-overlay').addEventListener('click', startGame);
+            document.getElementById('fullscreen-btn').addEventListener('click', toggleFullScreen);
+            document.addEventListener('fullscreenchange', updateFullscreenIcon);
+
+            // 첫 번째 화면 터치 및 마우스 클릭 시 자동 전체화면 처리 리스너 등록
+            window.addEventListener('click', handleFirstInteraction, { passive: true });
+            window.addEventListener('touchstart', handleFirstInteraction, { passive: true });
+
+            // Start Animation Loop & Game Logic
+            startGame();
+            animate();
+        }
+
+        function handleFirstInteraction(event) {
+            if (event && event.target && event.target.closest('#fullscreen-btn')) {
+                initAudio();
+                removeFirstInteractionListeners();
+                return;
+            }
+
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(err => {
+                    console.log("자동 전체화면이 브라우저 정책에 의해 생략되었습니다:", err);
+                });
+            }
+            initAudio();
+            removeFirstInteractionListeners();
+        }
+
+        function removeFirstInteractionListeners() {
+            window.removeEventListener('click', handleFirstInteraction);
+            window.removeEventListener('touchstart', handleFirstInteraction);
+        }
+
+        function buildCrocodiles() {
+            crocodiles = [];
+            interactiveTeeth = []; // 이빨 인터랙티브 전역 어레이 리셋
+
+            // --- Materials (PBR Plastic) ---
+            const plasticGreen = new THREE.MeshPhysicalMaterial({
+                color: 0x2E7D32,          // 산뜻하고 선명한 피규어 녹색
+                roughness: 0.15,          
+                metalness: 0.05, 
+                clearcoat: 0.9,           
+                clearcoatRoughness: 0.05  
+            });
+            const plasticRed = new THREE.MeshPhysicalMaterial({
+                color: 0xD32F2F, roughness: 0.25, metalness: 0.05, clearcoat: 0.3
+            });
+            const plasticWhite = new THREE.MeshPhysicalMaterial({
+                color: 0xFFFFFF, roughness: 0.1, metalness: 0.0, clearcoat: 0.8
+            });
+            const plasticBlack = new THREE.MeshPhysicalMaterial({
+                color: 0x111111, roughness: 0.15, metalness: 0.7, clearcoat: 0.8
+            });
+
+            const jawWidth = 2.8;
+            const jawLength = 3.6;
+            const jawRadius = jawWidth / 2;
+
+            const shape = new THREE.Shape();
+            shape.moveTo(-jawRadius, 0); 
+            shape.lineTo(-jawRadius, jawLength - jawRadius);
+            shape.absarc(0, jawLength - jawRadius, jawRadius, Math.PI, 0, true);
+            shape.lineTo(jawRadius, 0);
+
+            // 베벨과 커브 설정
+            const extrudeSettings = {
+                depth: 0.6,
+                bevelEnabled: true, 
+                bevelSegments: 8,       
+                steps: 2, 
+                bevelSize: 0.15, 
+                bevelThickness: 0.15,
+                curveSegments: 64       
+            };
+
+            // 기하 모델 캐싱
+            const lowerGeo = new THREE.ExtrudeGeometry(shape, extrudeSettings);
+            lowerGeo.computeVertexNormals();
+
+            const innerShape = new THREE.Shape();
+            const inRad = jawRadius - 0.3;
+            innerShape.moveTo(-inRad, 0.2);
+            innerShape.lineTo(-inRad, jawLength - jawRadius);
+            innerShape.absarc(0, jawLength - jawRadius, inRad, Math.PI, 0, true);
+            innerShape.lineTo(inRad, 0.2);
+            const innerExtrude = { depth: 0.1, bevelEnabled: false, curveSegments: 64 };
+            const innerGeo = new THREE.ExtrudeGeometry(innerShape, innerExtrude);
+            innerGeo.computeVertexNormals();
+
+            const tongueGeo = new THREE.SphereGeometry(0.5, 64, 32);
+            const legGeo = new THREE.SphereGeometry(0.38, 64, 32);
+            const toeGeo = new THREE.SphereGeometry(0.12, 32, 32);
+            const hipGeo = new THREE.SphereGeometry(1.35, 64, 48);
+
+            const tailLength = 1.568;
+            const tailCylinderGeo = new THREE.CylinderGeometry(0.95, 0.1, tailLength, 64);
+            tailCylinderGeo.computeVertexNormals();
+            const tailTipGeo = new THREE.SphereGeometry(0.1, 32, 32);
+
+            const upperExtrudeSettings = {
+                depth: 0.8, bevelEnabled: true, bevelSegments: 8, steps: 2, bevelSize: 0.15, bevelThickness: 0.2, curveSegments: 64
+            };
+            const upperGeo = new THREE.ExtrudeGeometry(shape, upperExtrudeSettings);
+            upperGeo.computeVertexNormals();
+
+            const nostrilBumpGeo = new THREE.SphereGeometry(0.35, 64, 32);
+            const holeGeo = new THREE.SphereGeometry(0.12, 32, 32);
+            const eyeGeo = new THREE.SphereGeometry(0.4, 64, 64);
+            const pupilGeo = new THREE.SphereGeometry(0.15, 32, 32);
+            const browGeo = new THREE.SphereGeometry(0.48, 64, 64);
+            const staticToothGeo = new THREE.SphereGeometry(0.12, 32, 32);
+            const toothGeometry = new THREE.SphereGeometry(0.14, 32, 32);
+
+            // 좌측, 중앙, 우측 세 마리 악어의 위치 및 수평 회전(Rotation Y) 정의
+            // 이전 단계 전진량(0.575 단위)의 20%에 해당하는 약 0.115만큼 각각 정방향 대각선 앞으로 전진 계산
+            // 조정된 수학 좌표: 좌측 (X = -5.07, Z = -1.4) / 우측 (X = 5.07, Z = -1.4)
+            const layoutConfig = [
+                { x: -5.07, z: -1.4, ry: -30 * Math.PI / 180 },  // 좌측 악어 (이전 전진량의 20% 더 앞으로 전진)
+                { x: 0.0,   z: 0.0,  ry: 0.0 },                  // 중앙 악어
+                { x: 5.07,  z: -1.4, ry: 30 * Math.PI / 180 }    // 우측 악어 (이전 전진량의 20% 더 앞으로 전진)
+            ];
+
+            for (let c = 0; c < 3; c++) {
+                const config = layoutConfig[c];
+                const crocGroup = new THREE.Group();
+                crocGroup.position.set(config.x, 0, config.z);
+                crocGroup.rotation.y = config.ry;
+                crocGroup.scale.set(1.2, 1.2, 1.2); // 악어 전체 스케일
+                scene.add(crocGroup);
+
+                // 개별 하턱 그룹 생성
+                const localLowerJawGroup = new THREE.Group();
+                crocGroup.add(localLowerJawGroup);
+
+                // 하턱 메쉬
+                const lowerMesh = new THREE.Mesh(lowerGeo, plasticGreen);
+                lowerMesh.rotation.x = Math.PI / 2;
+                lowerMesh.position.y = 0.6;
+                lowerMesh.castShadow = true;
+                lowerMesh.receiveShadow = true;
+                localLowerJawGroup.add(lowerMesh);
+
+                // 빨간 잇몸
+                const innerMesh = new THREE.Mesh(innerGeo, plasticRed);
+                innerMesh.rotation.x = Math.PI / 2;
+                innerMesh.position.y = 0.62;
+                localLowerJawGroup.add(innerMesh);
+
+                // 혓바닥
+                const tongue = new THREE.Mesh(tongueGeo, plasticRed);
+                tongue.scale.set(1.7, 0.75, 3.2);
+                tongue.position.set(0, 0.72, 1.25);
+                tongue.rotation.x = -Math.PI / 35;
+                tongue.castShadow = true;
+                localLowerJawGroup.add(tongue);
+
+                // 다리 및 발가락 배치
+                const legPos = [
+                    [-1.45, 0.19, 0.8, -Math.PI/6], [1.45, 0.19, 0.8, Math.PI/6],   // 앞다리
+                    [-1.35, 0.19, -0.4, -Math.PI/4], [1.35, 0.19, -0.4, Math.PI/4]  // 뒷다리
+                ];
+
+                legPos.forEach(([x, y, z, rotY]) => {
+                    const legGroup = new THREE.Group();
+                    legGroup.position.set(x, y, z);
+                    legGroup.rotation.y = rotY;
+
+                    const leg = new THREE.Mesh(legGeo, plasticGreen);
+                    leg.scale.set(1.6, 0.95, 1.3);
+                    leg.castShadow = true;
+                    legGroup.add(leg);
+
+                    const isLeft = x < 0;
+                    const toesOffsets = isLeft ? [
+                        { dx: -0.56, dy: -0.17, dz: 0.23 },
+                        { dx: -0.48, dy: -0.17, dz: 0.38 },
+                        { dx: -0.52, dy: -0.17, dz: 0.08 }
+                    ] : [
+                        { dx: 0.56, dy: -0.17, dz: 0.23 },
+                        { dx: 0.48, dy: -0.17, dz: 0.38 },
+                        { dx: 0.52, dy: -0.17, dz: 0.08 }
+                    ];
+
+                    toesOffsets.forEach(offset => {
+                        const toe = new THREE.Mesh(toeGeo, plasticGreen);
+                        toe.position.set(offset.dx, offset.dy, offset.dz);
+                        toe.scale.set(1.0, 0.7, 1.2);
+                        toe.castShadow = true;
+                        legGroup.add(toe);
+                    });
+
+                    localLowerJawGroup.add(legGroup);
+                });
+
+                // 몸통
+                const hip = new THREE.Mesh(hipGeo, plasticGreen);
+                hip.position.set(0, 0.38, -0.55);
+                hip.scale.set(1.15, 0.72, 1.1);
+                hip.castShadow = true;
+                localLowerJawGroup.add(hip);
+
+                // 꼬리
+                const tailGroup = new THREE.Group();
+                const tailCylinder = new THREE.Mesh(tailCylinderGeo, plasticGreen);
+                tailCylinder.rotation.x = Math.PI / 2;
+                tailCylinder.position.set(0, 0, -tailLength / 2);
+                tailCylinder.castShadow = true;
+                tailGroup.add(tailCylinder);
+
+                const tailTip = new THREE.Mesh(tailTipGeo, plasticGreen);
+                tailTip.position.set(0, 0, -tailLength);
+                tailTip.castShadow = true;
+                tailGroup.add(tailTip);
+
+                tailGroup.position.set(0, 0.32, -1.2);
+                tailGroup.rotation.x = 0.21;
+                tailGroup.scale.set(1.296, 1.0, 1.0);
+                localLowerJawGroup.add(tailGroup);
+
+                // 개별 상턱(머리) 그룹 생성
+                const localUpperJawGroup = new THREE.Group();
+                localUpperJawGroup.position.set(0, 0.6, 0);
+                crocGroup.add(localUpperJawGroup);
+
+                // 상턱 메쉬
+                const upperMesh = new THREE.Mesh(upperGeo, plasticGreen);
+                upperMesh.rotation.x = Math.PI / 2;
+                upperMesh.position.y = 0.8;
+                upperMesh.castShadow = true;
+                upperMesh.receiveShadow = true;
+                localUpperJawGroup.add(upperMesh);
+
+                const topY = 0.8;
+
+                // 콧구멍
+                const leftNoseBump = new THREE.Mesh(nostrilBumpGeo, plasticGreen);
+                leftNoseBump.scale.set(1, 0.6, 1);
+                leftNoseBump.position.set(-0.4, topY, 3.27);
+                const rightNoseBump = leftNoseBump.clone();
+                rightNoseBump.position.set(0.4, topY, 3.27);
+
+                const leftHole = new THREE.Mesh(holeGeo, plasticBlack);
+                leftHole.position.set(-0.4, topY + 0.1, 3.42);
+                const rightHole = leftHole.clone();
+                rightHole.position.set(0.4, topY + 0.1, 3.42);
+
+                localUpperJawGroup.add(leftNoseBump); localUpperJawGroup.add(rightNoseBump);
+                localUpperJawGroup.add(leftHole); localUpperJawGroup.add(rightHole);
+
+                // 눈
+                const leftEye = new THREE.Mesh(eyeGeo, plasticWhite);
+                leftEye.position.set(-0.7, topY + 0.2, 1.8);
+                const rightEye = leftEye.clone();
+                rightEye.position.set(0.7, topY + 0.2, 1.8);
+
+                const leftPup = new THREE.Mesh(pupilGeo, plasticBlack);
+                leftPup.scale.set(1.0, 1.0, 0.45);
+                leftPup.position.set(-0.7, topY + 0.28, 2.15);
+                const rightPup = new THREE.Mesh(pupilGeo, plasticBlack);
+                rightPup.scale.set(1.0, 1.0, 0.45);
+                rightPup.position.set(0.7, topY + 0.28, 2.15);
+
+                // 눈꺼풀
+                const leftBrow = new THREE.Mesh(browGeo, plasticGreen);
+                leftBrow.position.set(-0.7, topY + 0.26, 1.58);
+                leftBrow.rotation.x = -Math.PI / 8;
+                leftBrow.castShadow = true;
+
+                const rightBrow = new THREE.Mesh(browGeo, plasticGreen);
+                rightBrow.position.set(0.7, topY + 0.26, 1.58);
+                rightBrow.rotation.x = -Math.PI / 8;
+                rightBrow.rotation.z = Math.PI / 8;
+                rightBrow.castShadow = true;
+
+                localUpperJawGroup.add(leftEye); localUpperJawGroup.add(rightEye);
+                localUpperJawGroup.add(leftPup); localUpperJawGroup.add(rightPup);
+                localUpperJawGroup.add(leftBrow); localUpperJawGroup.add(rightBrow);
+
+                // 상턱 고정 이빨
+                for (let i = 0; i < NUM_TEETH; i++) {
+                    const arcLength = jawLength - jawRadius;
+                    const t = i / (NUM_TEETH - 1);
+                    const angle = Math.PI - (t * Math.PI);
+                    const tx = Math.cos(angle) * 1.15;
+                    const tz = arcLength + Math.sin(angle) * 1.15;
+
+                    const tooth = new THREE.Mesh(staticToothGeo, plasticWhite);
+                    tooth.scale.y = 2.8;
+                    tooth.position.set(tx, -0.12, tz);
+                    tooth.rotation.x = Math.PI;
+                    tooth.rotation.z = Math.cos(angle) * 0.2;
+                    tooth.rotation.x += Math.sin(angle) * 0.1;
+                    localUpperJawGroup.add(tooth);
+                }
+
+                // 하턱 룰렛 이빨
+                for (let i = 0; i < NUM_TEETH; i++) {
+                    const arcLength = jawLength - jawRadius;
+                    const t = i / (NUM_TEETH - 1);
+                    const angle = Math.PI - (t * Math.PI);
+                    const tx = Math.cos(angle) * 1.15;
+                    const tz = arcLength + Math.sin(angle) * 1.15;
+
+                    const toothMesh = new THREE.Mesh(toothGeometry, plasticWhite);
+                    toothMesh.scale.y = 2.42;
+                    const originalY = 0.75;
+                    toothMesh.position.set(tx, originalY, tz);
+                    toothMesh.rotation.z = -Math.cos(angle) * 0.15;
+                    toothMesh.rotation.x = -Math.sin(angle) * 0.1;
+                    toothMesh.castShadow = true;
+                    toothMesh.userData = {
+                        crocIndex: c, // 소속 악어 인덱스 (0, 1, 2)
+                        index: i,     // 이빨 번호
+                        originalY: originalY,
+                        pressedY: originalY - 0.32,
+                        isPressed: false
+                    };
+
+                    localLowerJawGroup.add(toothMesh);
+                    interactiveTeeth.push({ mesh: toothMesh });
+                }
+
+                // 세 마리 악어 상태 리스트 등록
+                crocodiles.push({
+                    group: crocGroup,
+                    upperJawGroup: localUpperJawGroup,
+                    lowerJawGroup: localLowerJawGroup,
+                    badToothIndex: -1,
+                    targetJawAngle: JAW_OPEN_ANGLE,
+                    currentJawAngle: JAW_OPEN_ANGLE
+                });
+            }
+        }
+
+        function startGame() {
+            initAudio(); 
+            gameOver = false;
+            document.getElementById('game-over-screen').classList.remove('active');
+
+            // 세 마리 각각에게 독립적인 꽝 이빨을 무작위로 새로 부여하고 입을 벌림
+            crocodiles.forEach(croc => {
+                croc.targetJawAngle = JAW_OPEN_ANGLE;
+                croc.badToothIndex = Math.floor(Math.random() * NUM_TEETH);
+            });
+
+            // 36개(12*3) of all interactive teeth reset
+            interactiveTeeth.forEach(t => {
+                t.mesh.position.y = t.mesh.userData.originalY;
+                t.mesh.userData.isPressed = false;
+            });
+        }
+
+        function onPointerDown(event) {
+            isDragging = false;
+            pointerDownPos.x = event.clientX;
+            pointerDownPos.y = event.clientY;
+        }
+
+        function onPointerUp(event) {
+            const dx = Math.abs(event.clientX - pointerDownPos.x);
+            const dy = Math.abs(event.clientY - pointerDownPos.y);
+            
+            if (dx > 5 || dy > 5) {
+                isDragging = true;
+                return;
+            }
+
+            if (gameOver) return;
+            initAudio();
+
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+
+            raycaster.setFromCamera(mouse, camera);
+
+            const intersects = raycaster.intersectObjects(interactiveTeeth.map(t => t.mesh));
+
+            if (intersects.length > 0) {
+                const clickedMesh = intersects[0].object;
+                if (!clickedMesh.userData.isPressed) {
+                    clickedMesh.userData.isPressed = true;
+                    clickedMesh.position.y = clickedMesh.userData.pressedY; 
+                    
+                    const crocIdx = clickedMesh.userData.crocIndex;
+                    const toothIdx = clickedMesh.userData.index;
+
+                    // 해당 악어 고유의 꽝 번호와 일치하는지 비교 검사
+                    if (toothIdx === crocodiles[crocIdx].badToothIndex) {
+                        playSound('snap');
+                        // 오직 이빨을 눌린 그 악어만 정확히 입이 닫힘
+                        crocodiles[crocIdx].targetJawAngle = JAW_CLOSED_ANGLE;
+                        gameOver = true;
+                        
+                        shakeCamera();
+                        
+                        setTimeout(() => {
+                            document.getElementById('game-over-screen').classList.add('active');
+                        }, 500);
+                    } else {
+                        playSound('click');
+                    }
+                }
+            }
+        }
+
+        function shakeCamera() {
+            // [진동 1] 3D 가상 공간 카메라 포지션의 다축 물리 쉐이크
+            const startX = camera.position.x;
+            const startY = camera.position.y;
+            const startZ = camera.position.z;
+            let shakeCount = 0;
+            const maxShakes = 15; 
+            
+            function doShake() {
+                if (shakeCount < maxShakes) {
+                    camera.position.x = startX + (Math.random() - 0.5) * 0.8;
+                    camera.position.y = startY + (Math.random() - 0.5) * 0.8;
+                    camera.position.z = startZ + (Math.random() - 0.5) * 0.3;
+                    shakeCount++;
+                    requestAnimationFrame(doShake);
+                } else {
+                    camera.position.x = startX;
+                    camera.position.y = startY;
+                    camera.position.z = startZ;
+                }
+            }
+            doShake();
+
+            // [진동 2] 2D HTML/CSS 뷰포트 하드웨어 쉐이크 가동
+            document.body.classList.add('shake-active');
+            setTimeout(() => {
+                document.body.classList.remove('shake-active');
+            }, 300);
+
+            // [진동 3] 모바일 실제 기기 햅틱 피드백 구동
+            if (navigator.vibrate) {
+                navigator.vibrate(250); 
+            }
+        }
+
+        function toggleFullScreen() {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(err => {
+                    console.log(`Error: ${err.message} (${err.name})`);
+                });
+            } else {
+                document.exitFullscreen();
+            }
+        }
+
+        function updateFullscreenIcon() {
+            const isFS = document.fullscreenElement;
+            document.getElementById('fs-icon-enter').style.display = isFS ? 'none' : 'block';
+            document.getElementById('fs-icon-exit').style.display = isFS ? 'block' : 'none';
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            // 세 마리 악어 각각의 개별 구강 회전 보간 연산 수행
+            crocodiles.forEach(croc => {
+                croc.currentJawAngle += (croc.targetJawAngle - croc.currentJawAngle) * 0.3;
+                croc.upperJawGroup.rotation.x = croc.currentJawAngle;
+            });
+
+            controls.update(); 
+            renderer.render(scene, camera);
+        }
+
+        window.onload = init3D;
+
+    </script>
+</body>
+</html>
